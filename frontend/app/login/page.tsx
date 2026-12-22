@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { ApiError, login } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -53,20 +54,14 @@ export default function LoginPage() {
             />
           </div>
 
-          <div>
-            <label htmlFor="login-password" className="block text-sm font-medium text-slate-800">
-              Password
-            </label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            />
-          </div>
+          <PasswordInput
+            id="login-password"
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+            showRequirements
+          />
 
           {error && (
             <p role="alert" className="text-sm font-medium text-rose-700">

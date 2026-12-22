@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { ApiError, signup } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -70,21 +71,16 @@ export default function SignupPage() {
             />
           </div>
 
-          <div>
-            <label htmlFor="signup-password" className="block text-sm font-medium text-slate-800">
-              Password (min 8 chars)
-            </label>
-            <input
-              id="signup-password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            />
-          </div>
+          <PasswordInput
+            id="signup-password"
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            minLength={8}
+            autoComplete="new-password"
+            showStrength
+            showRequirements
+          />
 
           {error && (
             <p role="alert" className="text-sm font-medium text-rose-700">
