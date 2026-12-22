@@ -417,3 +417,68 @@ async def test_skip_dot_ball_and_fallback_provider_chain() -> None:
     res = await chain.complete_json("moderation", "Great shot!", timeout_seconds=1.0)
     assert res == {"allowed": True, "reason": "ok"}
     assert calls == ["primary-text", "backup-text", "backup-json"]
+
+
+async def test_proactive_switch_when_remaining_quota_low() -> None:
+    calls: list[str] = []
+
+    class _LowQuotaPrimary:
+        name = "primary-low"
+        last_remaining = 2
+        last_reset_seconds = 30.0
+
+        async def complete_json(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("primary-low")
+            return {"allowed": True, "reason": "ok"}
+
+        async def complete_text(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> str:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("primary-low")
+            return "ok"
+
+    class _HealthyBackup:
+        name = "healthy-backup"
+        last_remaining = 100
+        last_reset_seconds = 60.0
+
+        async def complete_json(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("healthy-backup")
+            return {"allowed": True, "reason": "ok"}
+
+        async def complete_text(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> str:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("healthy-backup")
+            return "ok"
+
+    chain = FallbackLLMProvider([_LowQuotaPrimary(), _HealthyBackup()], quota_reserve=2)
+    # First call succeeds on primary-low, sees 2 remaining <= 2 reserve -> switches proactively!
+    await chain.complete_json("moderation", "Nice shot!", timeout_seconds=1.0)
+    # Second call goes STRAIGHT to healthy-backup with ZERO 429 error!
+    await chain.complete_json("moderation", "Another shot!", timeout_seconds=1.0)
+    assert calls == ["primary-low", "healthy-backup"]

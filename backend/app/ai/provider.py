@@ -13,6 +13,62 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+_DURATION_PART_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h|d)")
+DEFAULT_QUOTA_RESERVE = 2
+
+
+def parse_reset_seconds(value: str | None, *, default: float = 60.0) -> float:
+    """Parse Retry-After or x-ratelimit-reset-* header values (e.g. '12s', '1m30s', '45')."""
+    if not value:
+        return default
+    text = value.strip().lower()
+    try:
+        secs = float(text)
+        return max(1.0, min(secs, 86400.0))
+    except ValueError:
+        pass
+    matches = _DURATION_PART_RE.findall(text)
+    if not matches:
+        return default
+    total = 0.0
+    for num_str, unit in matches:
+        num = float(num_str)
+        if unit == "ms":
+            total += num / 1000.0
+        elif unit == "s":
+            total += num
+        elif unit == "m":
+            total += num * 60.0
+        elif unit == "h":
+            total += num * 3600.0
+        elif unit == "d":
+            total += num * 86400.0
+    return max(1.0, min(total, 86400.0))
+
+
+def extract_rate_limit_hint(headers: httpx.Headers) -> tuple[int | None, float | None]:
+    """Return (min_remaining_requests, reset_seconds) from standard rate-limit headers."""
+    remaining_candidates: list[int] = []
+    for key in (
+        "x-ratelimit-remaining-requests",
+        "x-ratelimit-remaining-requests-minute",
+        "x-ratelimit-remaining-requests-day",
+    ):
+        raw = headers.get(key)
+        if raw is not None:
+            try:
+                remaining_candidates.append(int(raw))
+            except ValueError:
+                continue
+    remaining = min(remaining_candidates) if remaining_candidates else None
+
+    reset_raw = (
+        headers.get("retry-after")
+        or headers.get("x-ratelimit-reset-requests")
+        or headers.get("x-ratelimit-reset-requests-minute")
+    )
+    reset_secs = parse_reset_seconds(reset_raw) if reset_raw is not None else None
+    return remaining, reset_secs
 
 
 def extract_json_object(raw: str) -> dict[str, Any]:
@@ -100,6 +156,8 @@ class _OpenAICompatibleProvider:
         self._url = url
         self._api_key = api_key
         self._model = model
+        self.last_remaining: int | None = None
+        self.last_reset_seconds: float | None = None
 
     async def _call(
         self,
@@ -124,6 +182,9 @@ class _OpenAICompatibleProvider:
         headers = {"Authorization": f"Bearer {self._api_key}"}
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
             resp = await client.post(self._url, json=body, headers=headers)
+            remaining, reset_secs = extract_rate_limit_hint(resp.headers)
+            self.last_remaining = remaining
+            self.last_reset_seconds = reset_secs
             resp.raise_for_status()
             data = resp.json()
         return str(data["choices"][0]["message"]["content"]).strip()
@@ -250,18 +311,39 @@ def _cooldown_seconds_for_error(exc: Exception) -> float:
 
 
 class FallbackLLMProvider:
-    """Tries providers in order; cools down rate-limited or failing providers automatically."""
+    """Tries providers in order; switches proactively when remaining quota <= reserve."""
 
-    def __init__(self, providers: list[LLMProvider]) -> None:
+    def __init__(
+        self,
+        providers: list[LLMProvider],
+        *,
+        quota_reserve: int = DEFAULT_QUOTA_RESERVE,
+    ) -> None:
         if not providers:
             raise ValueError("FallbackLLMProvider requires at least one provider")
         self._providers = providers
+        self._quota_reserve = quota_reserve
         self._cooldown_until: dict[str, float] = {}
         self.name = ",".join(p.name for p in providers)
 
     def _active_providers(self) -> list[LLMProvider]:
         now = time.monotonic()
         return [p for p in self._providers if self._cooldown_until.get(p.name, 0.0) <= now]
+
+    def _update_quota_from_provider(self, provider: LLMProvider) -> None:
+        remaining = getattr(provider, "last_remaining", None)
+        reset_secs = getattr(provider, "last_reset_seconds", None)
+        if isinstance(remaining, int) and remaining <= self._quota_reserve:
+            wait = float(reset_secs) if isinstance(reset_secs, int | float) else 60.0
+            self._cooldown_until[provider.name] = time.monotonic() + max(1.0, wait)
+            logger.info(
+                "LLM provider=%s near quota (%d remaining <= %d reserve); "
+                "proactively switching for %.0fs",
+                provider.name,
+                remaining,
+                self._quota_reserve,
+                wait,
+            )
 
     async def complete_json(
         self,
@@ -273,17 +355,19 @@ class FallbackLLMProvider:
         last_err: Exception | None = None
         for provider in self._active_providers():
             try:
-                return await provider.complete_json(
+                result = await provider.complete_json(
                     system_prompt,
                     user_prompt,
                     timeout_seconds=timeout_seconds,
                 )
+                self._update_quota_from_provider(provider)
+                return result
             except Exception as exc:
                 last_err = exc
                 cd = _cooldown_seconds_for_error(exc)
                 self._cooldown_until[provider.name] = time.monotonic() + cd
                 logger.warning(
-                    "LLM provider=%s failed (%s); cooling down %.0fs and trying next provider",
+                    "LLM provider=%s failed (%s); switching immediately (skip %.0fs)",
                     provider.name,
                     type(exc).__name__,
                     cd,
@@ -300,17 +384,19 @@ class FallbackLLMProvider:
         last_err: Exception | None = None
         for provider in self._active_providers():
             try:
-                return await provider.complete_text(
+                result = await provider.complete_text(
                     system_prompt,
                     user_prompt,
                     timeout_seconds=timeout_seconds,
                 )
+                self._update_quota_from_provider(provider)
+                return result
             except Exception as exc:
                 last_err = exc
                 cd = _cooldown_seconds_for_error(exc)
                 self._cooldown_until[provider.name] = time.monotonic() + cd
                 logger.warning(
-                    "LLM provider=%s failed (%s); cooling down %.0fs and trying next provider",
+                    "LLM provider=%s failed (%s); switching immediately (skip %.0fs)",
                     provider.name,
                     type(exc).__name__,
                     cd,
