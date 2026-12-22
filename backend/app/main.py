@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from app.api.ask import router as ask_router
 from app.api.auth import router as auth_router
 from app.api.balls import router as balls_router
 from app.api.chat import router as chat_router
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
     application.include_router(balls_router, prefix="/api")
     application.include_router(predictions_router, prefix="/api")
     application.include_router(chat_router, prefix="/api")
+    application.include_router(ask_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
     application.include_router(ws_router)
     return application

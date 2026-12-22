@@ -13,6 +13,7 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 COPY simulator ./simulator
+COPY worker ./worker
 COPY tests ./tests
 
 EXPOSE 8000
