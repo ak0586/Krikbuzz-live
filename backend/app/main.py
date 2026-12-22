@@ -10,6 +10,7 @@ from app.api.auth import router as auth_router
 from app.api.balls import router as balls_router
 from app.api.health import router as health_router
 from app.api.matches import router as matches_router
+from app.api.predictions import router as predictions_router
 from app.api.simulate import router as simulate_router
 from app.api.ws import router as ws_router
 from app.core.config import get_settings
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     application.include_router(auth_router, prefix="/api")
     application.include_router(matches_router, prefix="/api")
     application.include_router(balls_router, prefix="/api")
+    application.include_router(predictions_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
     application.include_router(ws_router)
     return application

@@ -11,6 +11,7 @@ from app.schemas.match import (
     ScoreSnapshot,
 )
 from app.services.cricket_rules import compute_run_rate, format_overs
+from app.services.prediction_service import get_open_prediction_target
 
 
 async def list_matches(session: AsyncSession) -> MatchListResponse:
@@ -53,11 +54,11 @@ async def get_match_detail(session: AsyncSession, match_id: str) -> MatchDetailR
         players_res = await session.execute(select(Player).where(Player.id.in_(player_ids)))
         player_names = {p.id: p.name for p in players_res.scalars().all()}
 
-    # Basic open prediction target for Phase 1 (replaced by shared pure helper in Phase 4)
+    target_info = await get_open_prediction_target(session, state)
     open_target = OpenPredictionTarget(
-        cycle=state.cycle,
-        innings=state.innings,
-        over=state.over,
+        cycle=target_info.cycle,
+        innings=target_info.innings,
+        over=target_info.over,
     )
 
     return MatchDetailResponse(

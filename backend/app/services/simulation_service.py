@@ -19,6 +19,11 @@ from app.services.cricket_rules import (
     format_overs,
     sample_delivery,
 )
+from app.services.prediction_service import (
+    get_leaderboard,
+    get_open_prediction_target,
+    score_over_predictions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +217,21 @@ async def step_ball(
     state.next_seq = ns.next_seq
     state.target = ns.target
 
+    scored_count = 0
+    if transition.over_ended or transition.innings_ended:
+        # Flush the newly inserted ball so sum() inside score_over_predictions includes it
+        await session.flush()
+        scored_count = await score_over_predictions(
+            session,
+            match_id=match_id,
+            cycle=b.cycle,
+            innings=b.innings,
+            over=b.over,
+            innings_ended=transition.innings_ended,
+        )
+
+    open_target = await get_open_prediction_target(session, state)
+
     # Commit Postgres BEFORE publishing to Redis (critical invariant)
     await session.commit()
 
@@ -239,6 +259,25 @@ async def step_ball(
     if redis_client is not None:
         try:
             await redis_client.publish(f"match:{match_id}", json.dumps(payload))
+            if transition.over_ended or transition.innings_ended or b.ball == 1:
+                window_event = {
+                    "type": "prediction_window",
+                    "matchId": match_id,
+                    "openPrediction": {
+                        "cycle": open_target.cycle,
+                        "innings": open_target.innings,
+                        "over": open_target.over,
+                    },
+                }
+                await redis_client.publish(f"match:{match_id}", json.dumps(window_event))
+            if scored_count > 0:
+                lb = await get_leaderboard(session, match_id)
+                lb_event = {
+                    "type": "leaderboard",
+                    "matchId": match_id,
+                    "leaderboard": [entry.model_dump(mode="json") for entry in lb.leaderboard],
+                }
+                await redis_client.publish(f"match:{match_id}", json.dumps(lb_event))
         except Exception:
             logger.exception("Failed to publish ball seq=%s to Redis", b.seq)
 
