@@ -94,3 +94,50 @@ export interface AuthResponse {
 export type PredictionBucket = "0-5" | "6-10" | "11+";
 
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
+
+export interface BatterScoreRow {
+  playerId: number;
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  isOut: boolean;
+  dismissal: string;
+}
+
+export interface BowlerScoreRow {
+  playerId: number;
+  name: string;
+  overs: string;
+  runs: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface ExtrasBreakdown {
+  total: number;
+  wides: number;
+  noballs: number;
+  byes: number;
+  legbyes: number;
+}
+
+export interface InningsScorecard {
+  innings: number;
+  team: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  runRate: number;
+  extras: ExtrasBreakdown;
+  batting: BatterScoreRow[];
+  bowling: BowlerScoreRow[];
+}
+
+export interface ScorecardResponse {
+  matchId: string;
+  cycle: number;
+  innings: InningsScorecard[];
+}

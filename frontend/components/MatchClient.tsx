@@ -8,6 +8,14 @@ import { FeedTab } from "./FeedTab";
 import { PredictTab } from "./PredictTab";
 import { Scoreboard } from "./Scoreboard";
 
+const ScorecardTab = dynamic(() => import("./ScorecardTab"), {
+  loading: () => (
+    <div className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
+      Loading scorecard…
+    </div>
+  ),
+});
+
 const LeadersTab = dynamic(() => import("./LeadersTab"), {
   loading: () => (
     <div className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
@@ -32,10 +40,11 @@ const AskTab = dynamic(() => import("./AskTab"), {
   ),
 });
 
-type TabId = "feed" | "predict" | "leaders" | "chat" | "ask";
+type TabId = "feed" | "scorecard" | "predict" | "leaders" | "chat" | "ask";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "feed", label: "Feed" },
+  { id: "scorecard", label: "Scorecard" },
   { id: "predict", label: "Predict" },
   { id: "leaders", label: "Leaders" },
   { id: "chat", label: "Chat" },
@@ -115,6 +124,9 @@ export function MatchClient({ initialMatch, initialBalls }: MatchClientProps) {
 
       <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
         {activeTab === "feed" && <FeedTab balls={state.balls} />}
+        {activeTab === "scorecard" && (
+          <ScorecardTab matchId={initialMatch.id} lastSeq={state.lastSeq} />
+        )}
         {activeTab === "predict" && (
           <PredictTab matchId={initialMatch.id} openPrediction={state.openPrediction} />
         )}

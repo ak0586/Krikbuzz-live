@@ -4,6 +4,7 @@ import type {
   ChatItem,
   LeaderboardEntry,
   PredictionBucket,
+  ScorecardResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -123,4 +124,10 @@ export async function askMatch(
     method: "POST",
     body: JSON.stringify({ question }),
   }, token);
+}
+
+export async function fetchScorecard(matchId: string): Promise<ScorecardResponse> {
+  return requestJson<ScorecardResponse>(
+    `/api/matches/${encodeURIComponent(matchId)}/scorecard`,
+  );
 }
