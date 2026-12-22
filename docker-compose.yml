@@ -1,3 +1,30 @@
+x-api-service: &api-service
+  build:
+    context: ./backend
+  restart: unless-stopped
+  environment:
+    APP_ENV: ${APP_ENV:-development}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://127.0.0.1}
+    JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
+    DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://krikbuzz:krikbuzz@postgres:5432/krikbuzz}
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.local}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-admin-password}
+    ADMIN_NAME: ${ADMIN_NAME:-Match Admin}
+    LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health').read()"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 5s
+
 services:
   caddy:
     image: caddy:2.9-alpine
@@ -9,37 +36,18 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      api:
+      api1:
+        condition: service_healthy
+      api2:
         condition: service_healthy
       web:
         condition: service_started
 
-  api:
-    build:
-      context: ./backend
-    restart: unless-stopped
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://127.0.0.1}
-      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://krikbuzz:krikbuzz@postgres:5432/krikbuzz}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.local}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-admin-password}
-      ADMIN_NAME: ${ADMIN_NAME:-Match Admin}
-      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health').read()"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
+  api1:
+    <<: *api-service
+
+  api2:
+    <<: *api-service
 
   simulator:
     build:
@@ -62,7 +70,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      api:
+      api1:
         condition: service_healthy
 
   web:
@@ -70,9 +78,9 @@ services:
       context: ./frontend
     restart: unless-stopped
     environment:
-      INTERNAL_API_BASE_URL: http://api:8000
+      INTERNAL_API_BASE_URL: http://api1:8000
     depends_on:
-      api:
+      api1:
         condition: service_healthy
 
   postgres:

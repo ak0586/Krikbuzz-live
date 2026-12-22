@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.api.deps import AdminUser, DbSession
 from app.models.match import MatchState
+from app.realtime.redis_client import get_redis_client
 from app.schemas.simulate import SimulateRequest, SimulateResponse
 from app.services.simulation_service import step_ball
 
@@ -22,7 +23,11 @@ async def simulate_match(
     ball_payload: dict[str, Any] | None = None
 
     if request.action == "step":
-        ball_payload, _innings_ended = await step_ball(session, match_id)
+        ball_payload, _innings_ended = await step_ball(
+            session,
+            match_id,
+            redis_client=get_redis_client(),
+        )
         paused_res = await session.execute(
             select(MatchState.paused).where(MatchState.match_id == match_id)
         )

@@ -11,9 +11,12 @@ from app.api.balls import router as balls_router
 from app.api.health import router as health_router
 from app.api.matches import router as matches_router
 from app.api.simulate import router as simulate_router
+from app.api.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import dispose_engine
+from app.realtime.hub import get_hub
+from app.realtime.redis_client import close_redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +26,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     logger.info("Krikbuzz Live API starting (env=%s)", settings.app_env)
+    hub = get_hub()
+    await hub.start()
     yield
+    await hub.stop()
+    await close_redis_client()
     await dispose_engine()
     logger.info("Krikbuzz Live API shutting down")
 
@@ -48,6 +55,7 @@ def create_app() -> FastAPI:
     application.include_router(matches_router, prefix="/api")
     application.include_router(balls_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
+    application.include_router(ws_router)
     return application
 
 
