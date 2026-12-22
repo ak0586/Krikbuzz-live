@@ -11,6 +11,7 @@ from sqlalchemy import delete
 from app.ai.ask import classify_question
 from app.ai.commentary import CircuitBreaker, generate_commentary
 from app.ai.grounding import extract_numbers, validate_grounded_text
+from app.ai.provider import FallbackLLMProvider
 from app.ai.summary import generate_innings_summary_text
 from app.db.seed import TEAM_A, TEAM_A_PLAYERS, TEAM_B, TEAM_B_PLAYERS
 from app.db.session import dispose_engine, get_session_factory
@@ -329,3 +330,90 @@ async def test_ask_endpoint_grounded_answers_and_run_out_rule(
     )
     assert inj.status_code == 200
     assert inj.json()["intent"] == "unsupported"
+
+
+async def test_skip_dot_ball_and_fallback_provider_chain() -> None:
+    calls: list[str] = []
+
+    class _QuotaExceeded:
+        name = "primary"
+
+        async def complete_json(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("primary-json")
+            raise RuntimeError("429 quota exceeded")
+
+        async def complete_text(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> str:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("primary-text")
+            raise RuntimeError("429 quota exceeded")
+
+    class _Backup:
+        name = "backup"
+
+        async def complete_json(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("backup-json")
+            return {"allowed": True, "reason": "ok"}
+
+        async def complete_text(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            *,
+            timeout_seconds: float,
+        ) -> str:
+            _ = (system_prompt, user_prompt, timeout_seconds)
+            calls.append("backup-text")
+            return "FOUR! Off over 2.4! 18/1."
+
+    chain = FallbackLLMProvider([_QuotaExceeded(), _Backup()])
+    breaker = CircuitBreaker()
+
+    # Dot ball must SKIP all LLM calls
+    dot = {**_sample_ball(), "runs": 0, "extras": 0, "wicket": None}
+    dot_text, dot_src = await generate_commentary(
+        dot,
+        chain,
+        breaker,
+        timeout_seconds=1.0,
+        skip_dot_balls=True,
+    )
+    assert dot_src == "template"
+    assert "Dot ball" in dot_text
+    assert calls == []
+
+    # Boundary calls primary -> fails -> switches to backup automatically
+    four_text, four_src = await generate_commentary(
+        _sample_ball(),
+        chain,
+        breaker,
+        timeout_seconds=1.0,
+        skip_dot_balls=True,
+    )
+    assert four_src == "llm"
+    assert four_text == "FOUR! Off over 2.4! 18/1."
+    assert calls == ["primary-text", "backup-text"]
+
+    # Next call skips cooled-down primary and goes straight to backup
+    res = await chain.complete_json("moderation", "Great shot!", timeout_seconds=1.0)
+    assert res == {"allowed": True, "reason": "ok"}
+    assert calls == ["primary-text", "backup-text", "backup-json"]

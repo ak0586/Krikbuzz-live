@@ -105,9 +105,17 @@ async def generate_commentary(
     breaker: CircuitBreaker,
     *,
     timeout_seconds: float = 4.0,
+    skip_dot_balls: bool = True,
 ) -> tuple[str, str]:
     """Generate commentary; returns (text, source) where source is 'llm' or 'template'."""
     fallback = build_template_commentary(ball)
+    is_dot = (
+        int(ball.get("runs", 0)) == 0
+        and int(ball.get("extras", 0)) == 0
+        and not ball.get("wicket")
+    )
+    if skip_dot_balls and is_dot:
+        return fallback, "template"
     if breaker.is_open():
         return fallback, "template"
 

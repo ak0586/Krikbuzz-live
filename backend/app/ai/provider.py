@@ -1,12 +1,16 @@
-"""Pluggable LLM provider interface (fake, Groq, Gemini) driven by environment variables."""
+"""Pluggable LLM providers (fake, Cerebras, Groq, Gemini) with fallback & quota cooldown."""
 
 import json
+import logging
 import re
+import time
 from typing import Any, Protocol
 
 import httpx
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -88,13 +92,14 @@ class FakeLLMProvider:
         raise RuntimeError("FakeLLMProvider triggers template fallback")
 
 
-class GroqProvider:
-    name = "groq"
+class _OpenAICompatibleProvider:
+    """Shared client for OpenAI-compatible chat completions APIs (Groq, Cerebras)."""
 
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, *, name: str, url: str, api_key: str, model: str) -> None:
+        self.name = name
+        self._url = url
         self._api_key = api_key
         self._model = model
-        self._url = "https://api.groq.com/openai/v1/chat/completions"
 
     async def _call(
         self,
@@ -105,7 +110,7 @@ class GroqProvider:
         json_mode: bool,
     ) -> str:
         if not self._api_key:
-            raise RuntimeError("GROQ_API_KEY is not configured")
+            raise RuntimeError(f"{self.name.upper()}_API_KEY is not configured")
         body: dict[str, Any] = {
             "model": self._model,
             "temperature": 0.2,
@@ -150,6 +155,26 @@ class GroqProvider:
             user_prompt,
             timeout_seconds=timeout_seconds,
             json_mode=False,
+        )
+
+
+class GroqProvider(_OpenAICompatibleProvider):
+    def __init__(self, api_key: str, model: str) -> None:
+        super().__init__(
+            name="groq",
+            url="https://api.groq.com/openai/v1/chat/completions",
+            api_key=api_key,
+            model=model,
+        )
+
+
+class CerebrasProvider(_OpenAICompatibleProvider):
+    def __init__(self, api_key: str, model: str) -> None:
+        super().__init__(
+            name="cerebras",
+            url="https://api.cerebras.ai/v1/chat/completions",
+            api_key=api_key,
+            model=model,
         )
 
 
@@ -218,11 +243,133 @@ class GeminiProvider:
         )
 
 
-def get_llm_provider() -> LLMProvider:
+def _cooldown_seconds_for_error(exc: Exception) -> float:
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+        return 60.0
+    return 15.0
+
+
+class FallbackLLMProvider:
+    """Tries providers in order; cools down rate-limited or failing providers automatically."""
+
+    def __init__(self, providers: list[LLMProvider]) -> None:
+        if not providers:
+            raise ValueError("FallbackLLMProvider requires at least one provider")
+        self._providers = providers
+        self._cooldown_until: dict[str, float] = {}
+        self.name = ",".join(p.name for p in providers)
+
+    def _active_providers(self) -> list[LLMProvider]:
+        now = time.monotonic()
+        return [p for p in self._providers if self._cooldown_until.get(p.name, 0.0) <= now]
+
+    async def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        last_err: Exception | None = None
+        for provider in self._active_providers():
+            try:
+                return await provider.complete_json(
+                    system_prompt,
+                    user_prompt,
+                    timeout_seconds=timeout_seconds,
+                )
+            except Exception as exc:
+                last_err = exc
+                cd = _cooldown_seconds_for_error(exc)
+                self._cooldown_until[provider.name] = time.monotonic() + cd
+                logger.warning(
+                    "LLM provider=%s failed (%s); cooling down %.0fs and trying next provider",
+                    provider.name,
+                    type(exc).__name__,
+                    cd,
+                )
+        raise RuntimeError(f"All LLM providers failed or are cooling down: {last_err}")
+
+    async def complete_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> str:
+        last_err: Exception | None = None
+        for provider in self._active_providers():
+            try:
+                return await provider.complete_text(
+                    system_prompt,
+                    user_prompt,
+                    timeout_seconds=timeout_seconds,
+                )
+            except Exception as exc:
+                last_err = exc
+                cd = _cooldown_seconds_for_error(exc)
+                self._cooldown_until[provider.name] = time.monotonic() + cd
+                logger.warning(
+                    "LLM provider=%s failed (%s); cooling down %.0fs and trying next provider",
+                    provider.name,
+                    type(exc).__name__,
+                    cd,
+                )
+        raise RuntimeError(f"All LLM providers failed or are cooling down: {last_err}")
+
+
+_cached_provider: LLMProvider | None = None
+_cached_provider_key: str | None = None
+
+
+def _build_single_provider(name: str) -> LLMProvider | None:
     settings = get_settings()
-    choice = settings.llm_provider.strip().lower()
-    if choice == "groq":
+    if name == "cerebras":
+        if not settings.cerebras_api_key:
+            logger.warning("Skipping cerebras provider: CEREBRAS_API_KEY is empty")
+            return None
+        return CerebrasProvider(api_key=settings.cerebras_api_key, model=settings.cerebras_model)
+    if name == "groq":
+        if not settings.groq_api_key:
+            logger.warning("Skipping groq provider: GROQ_API_KEY is empty")
+            return None
         return GroqProvider(api_key=settings.groq_api_key, model=settings.groq_model)
-    if choice == "gemini":
+    if name == "gemini":
+        if not settings.gemini_api_key:
+            logger.warning("Skipping gemini provider: GEMINI_API_KEY is empty")
+            return None
         return GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
-    return FakeLLMProvider()
+    if name == "fake":
+        return FakeLLMProvider()
+    logger.warning("Unknown LLM provider '%s'; ignoring", name)
+    return None
+
+
+def get_llm_provider() -> LLMProvider:
+    """Build (and cache) the configured provider or FallbackLLMProvider chain."""
+    global _cached_provider, _cached_provider_key
+    settings = get_settings()
+    cache_key = (
+        f"{settings.llm_provider}|{bool(settings.cerebras_api_key)}|"
+        f"{bool(settings.groq_api_key)}|{bool(settings.gemini_api_key)}"
+    )
+    if _cached_provider is not None and _cached_provider_key == cache_key:
+        return _cached_provider
+
+    names = [n.strip().lower() for n in settings.llm_provider.split(",") if n.strip()]
+    providers: list[LLMProvider] = []
+    for name in names:
+        built = _build_single_provider(name)
+        if built is not None:
+            providers.append(built)
+
+    if not providers:
+        result: LLMProvider = FakeLLMProvider()
+    elif len(providers) == 1:
+        result = providers[0]
+    else:
+        result = FallbackLLMProvider(providers)
+
+    _cached_provider = result
+    _cached_provider_key = cache_key
+    return result

@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     llm_provider: str = "fake"
     llm_timeout_seconds: float = 4.0
     moderation_timeout_seconds: float = 2.0
+    commentary_skip_dot_balls: bool = True
+
+    cerebras_api_key: str = ""
+    cerebras_model: str = "llama3.1-8b"
 
     groq_api_key: str = ""
     groq_model: str = "llama-3.1-8b-instant"
