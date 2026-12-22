@@ -32,7 +32,7 @@ async def _process_ball_commentary(
     provider: LLMProvider,
     breaker: CircuitBreaker,
     timeout_seconds: float,
-    skip_dot_balls: bool,
+    commentary_mode: str,
 ) -> None:
     match_id = str(ball.get("matchId", ""))
     seq = ball.get("seq")
@@ -44,7 +44,7 @@ async def _process_ball_commentary(
         provider,
         breaker,
         timeout_seconds=timeout_seconds,
-        skip_dot_balls=skip_dot_balls,
+        commentary_mode=commentary_mode,
     )
 
     factory = get_session_factory()
@@ -74,7 +74,7 @@ async def _sweep_missing_commentary(
     provider: LLMProvider,
     breaker: CircuitBreaker,
     timeout_seconds: float,
-    skip_dot_balls: bool,
+    commentary_mode: str,
 ) -> None:
     cutoff = datetime.now(UTC) - timedelta(seconds=60)
     factory = get_session_factory()
@@ -123,7 +123,7 @@ async def _sweep_missing_commentary(
             provider=provider,
             breaker=breaker,
             timeout_seconds=timeout_seconds,
-            skip_dot_balls=skip_dot_balls,
+            commentary_mode=commentary_mode,
         )
 
 
@@ -298,7 +298,7 @@ async def run_worker() -> None:
                 provider=provider,
                 breaker=breaker,
                 timeout_seconds=settings.llm_timeout_seconds,
-                skip_dot_balls=settings.commentary_skip_dot_balls,
+                commentary_mode=settings.commentary_mode,
             )
 
     async def _bounded_summary(mid: str, cyc: int, inn: int) -> None:
@@ -319,7 +319,7 @@ async def run_worker() -> None:
                     provider=provider,
                     breaker=breaker,
                     timeout_seconds=settings.llm_timeout_seconds,
-                    skip_dot_balls=settings.commentary_skip_dot_balls,
+                    commentary_mode=settings.commentary_mode,
                 )
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop_event.wait(), timeout=10.0)

@@ -388,17 +388,28 @@ async def test_skip_dot_ball_and_fallback_provider_chain() -> None:
     chain = FallbackLLMProvider([_QuotaExceeded(), _Backup()])
     breaker = CircuitBreaker()
 
-    # Dot ball must SKIP all LLM calls
+    # Dot ball and routine single must SKIP all LLM calls in big_moments mode
     dot = {**_sample_ball(), "runs": 0, "extras": 0, "wicket": None}
     dot_text, dot_src = await generate_commentary(
         dot,
         chain,
         breaker,
         timeout_seconds=1.0,
-        skip_dot_balls=True,
+        commentary_mode="big_moments",
     )
     assert dot_src == "template"
     assert "Dot ball" in dot_text
+
+    single = {**_sample_ball(), "runs": 1, "extras": 0, "wicket": None}
+    single_text, single_src = await generate_commentary(
+        single,
+        chain,
+        breaker,
+        timeout_seconds=1.0,
+        commentary_mode="big_moments",
+    )
+    assert single_src == "template"
+    assert "1 run" in single_text
     assert calls == []
 
     # Boundary calls primary -> fails -> switches to backup automatically
@@ -407,7 +418,7 @@ async def test_skip_dot_ball_and_fallback_provider_chain() -> None:
         chain,
         breaker,
         timeout_seconds=1.0,
-        skip_dot_balls=True,
+        commentary_mode="big_moments",
     )
     assert four_src == "llm"
     assert four_text == "FOUR! Off over 2.4! 18/1."

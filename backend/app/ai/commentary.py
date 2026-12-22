@@ -99,22 +99,31 @@ def _allowed_numbers_for_ball(ball: dict[str, Any]) -> set[int]:
     return allowed
 
 
+def should_use_llm_for_ball(ball: dict[str, Any], commentary_mode: str) -> bool:
+    """Return True if this delivery should call the LLM under the configured mode."""
+    mode = commentary_mode.strip().lower()
+    if mode == "all":
+        return True
+    runs = int(ball.get("runs", 0))
+    extras = int(ball.get("extras", 0))
+    has_wicket = bool(ball.get("wicket"))
+    if mode == "non_dot":
+        return not (runs == 0 and extras == 0 and not has_wicket)
+    # Default: "big_moments" — fours, sixes, and wickets only (~19.5% of balls)
+    return has_wicket or runs >= 4
+
+
 async def generate_commentary(
     ball: dict[str, Any],
     provider: LLMProvider,
     breaker: CircuitBreaker,
     *,
     timeout_seconds: float = 4.0,
-    skip_dot_balls: bool = True,
+    commentary_mode: str = "big_moments",
 ) -> tuple[str, str]:
     """Generate commentary; returns (text, source) where source is 'llm' or 'template'."""
     fallback = build_template_commentary(ball)
-    is_dot = (
-        int(ball.get("runs", 0)) == 0
-        and int(ball.get("extras", 0)) == 0
-        and not ball.get("wicket")
-    )
-    if skip_dot_balls and is_dot:
+    if not should_use_llm_for_ball(ball, commentary_mode):
         return fallback, "template"
     if breaker.is_open():
         return fallback, "template"
