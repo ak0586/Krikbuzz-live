@@ -12,7 +12,7 @@ const BADGE_STYLES: Record<ConnectionState, { label: string; dot: string; text: 
   live: { label: "Live", dot: "bg-emerald-400", text: "text-emerald-200" },
   connecting: { label: "Connecting…", dot: "bg-amber-300", text: "text-amber-100" },
   reconnecting: { label: "Reconnecting…", dot: "bg-amber-400", text: "text-amber-100" },
-  offline: { label: "Offline", dot: "bg-rose-400", text: "text-rose-100" },
+  offline: { label: "Offline (cached)", dot: "bg-rose-400", text: "text-rose-100" },
 };
 
 export function Scoreboard({ match, live }: ScoreboardProps) {

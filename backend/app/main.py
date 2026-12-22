@@ -13,6 +13,7 @@ from app.api.chat import router as chat_router
 from app.api.health import router as health_router
 from app.api.matches import router as matches_router
 from app.api.predictions import router as predictions_router
+from app.api.push import router as push_router
 from app.api.simulate import router as simulate_router
 from app.api.ws import router as ws_router
 from app.core.config import get_settings
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     application.include_router(predictions_router, prefix="/api")
     application.include_router(chat_router, prefix="/api")
     application.include_router(ask_router, prefix="/api")
+    application.include_router(push_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
     application.include_router(ws_router)
     return application

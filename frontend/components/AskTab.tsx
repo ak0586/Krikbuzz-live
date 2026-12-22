@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, askMatch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -15,6 +15,28 @@ interface QaItem {
   answer: string;
 }
 
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
 const SUGGESTIONS = [
   "What is the current score?",
   "Who is the top scorer?",
@@ -26,8 +48,14 @@ export default function AskTab({ matchId }: AskTabProps) {
   const { token, user } = useAuth();
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<QaItem[]>([]);
+
+  useEffect(() => {
+    setVoiceSupported(getSpeechCtor() !== null);
+  }, []);
 
   async function submitQuestion(q: string) {
     if (!token || !q.trim() || asking) return;
@@ -45,6 +73,40 @@ export default function AskTab({ matchId }: AskTabProps) {
       }
     } finally {
       setAsking(false);
+    }
+  }
+
+  function handleVoiceAsk() {
+    const Ctor = getSpeechCtor();
+    if (!Ctor || listening || asking) return;
+    setError(null);
+    const recognition = new Ctor();
+    recognition.lang = "en-IN";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    setListening(true);
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
+      setListening(false);
+      if (transcript) {
+        setQuestion(transcript);
+        void submitQuestion(transcript);
+      }
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setError("Could not hear question. Please type it below.");
+    };
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+      setError("Voice input unavailable. Please type your question.");
     }
   }
 
@@ -96,6 +158,21 @@ export default function AskTab({ matchId }: AskTabProps) {
               placeholder="Ask about score, run rate, top scorer…"
               className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
             />
+            {voiceSupported && (
+              <button
+                type="button"
+                onClick={handleVoiceAsk}
+                disabled={asking}
+                aria-label={listening ? "Listening for question" : "Ask by voice"}
+                className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition ${
+                  listening
+                    ? "border-rose-300 bg-rose-50 text-rose-800"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {listening ? "Listening…" : "Voice"}
+              </button>
+            )}
             <button
               type="submit"
               disabled={asking || question.trim().length < 2}
