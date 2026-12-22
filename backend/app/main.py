@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.auth import router as auth_router
 from app.api.balls import router as balls_router
+from app.api.chat import router as chat_router
 from app.api.health import router as health_router
 from app.api.matches import router as matches_router
 from app.api.predictions import router as predictions_router
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     application.include_router(matches_router, prefix="/api")
     application.include_router(balls_router, prefix="/api")
     application.include_router(predictions_router, prefix="/api")
+    application.include_router(chat_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
     application.include_router(ws_router)
     return application

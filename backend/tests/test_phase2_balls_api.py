@@ -10,6 +10,7 @@ from app.db.seed import TEAM_A, TEAM_A_PLAYERS, TEAM_B, TEAM_B_PLAYERS, seed_adm
 from app.db.session import dispose_engine, get_session_factory
 from app.main import app
 from app.models.match import Match, MatchState, Player
+from app.realtime.redis_client import close_redis_client
 
 
 @pytest.fixture
@@ -79,6 +80,7 @@ async def isolated_match() -> AsyncIterator[tuple[AsyncClient, str]]:
     finally:
         async with factory() as session, session.begin():
             await session.execute(delete(Match).where(Match.id == match_id))
+        await close_redis_client()
         await dispose_engine()
 
 

@@ -1,0 +1,228 @@
+"""Pluggable LLM provider interface (fake, Groq, Gemini) driven by environment variables."""
+
+import json
+import re
+from typing import Any, Protocol
+
+import httpx
+
+from app.core.config import get_settings
+
+_JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def extract_json_object(raw: str) -> dict[str, Any]:
+    """Parse a JSON object from an LLM response, stripping optional markdown fences."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        match = _JSON_BLOCK_RE.search(text)
+        if not match:
+            raise
+        parsed = json.loads(match.group(0))
+    if not isinstance(parsed, dict):
+        raise ValueError("LLM response did not contain a JSON object")
+    return parsed
+
+
+class LLMProvider(Protocol):
+    name: str
+
+    async def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]: ...
+
+    async def complete_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> str: ...
+
+
+class FakeLLMProvider:
+    """Deterministic local provider used in tests and when LLM_PROVIDER=fake."""
+
+    name = "fake"
+
+    async def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        _ = (system_prompt, timeout_seconds)
+        lowered = user_prompt.lower()
+        if "moderation" in system_prompt.lower():
+            return {"allowed": True, "reason": "ok"}
+        if "intent" in system_prompt.lower():
+            if "top scorer" in lowered or "highest scorer" in lowered:
+                return {"intent": "top_scorer", "params": {}}
+            if "wicket" in lowered:
+                return {"intent": "top_wicket_taker", "params": {}}
+            if "run rate" in lowered:
+                return {"intent": "run_rate", "params": {}}
+            if "score" in lowered:
+                return {"intent": "score", "params": {}}
+            return {"intent": "unsupported", "params": {}}
+        return {"ok": True}
+
+    async def complete_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> str:
+        _ = (system_prompt, user_prompt, timeout_seconds)
+        raise RuntimeError("FakeLLMProvider triggers template fallback")
+
+
+class GroqProvider:
+    name = "groq"
+
+    def __init__(self, api_key: str, model: str) -> None:
+        self._api_key = api_key
+        self._model = model
+        self._url = "https://api.groq.com/openai/v1/chat/completions"
+
+    async def _call(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+        json_mode: bool,
+    ) -> str:
+        if not self._api_key:
+            raise RuntimeError("GROQ_API_KEY is not configured")
+        body: dict[str, Any] = {
+            "model": self._model,
+            "temperature": 0.2,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        headers = {"Authorization": f"Bearer {self._api_key}"}
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            resp = await client.post(self._url, json=body, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+        return str(data["choices"][0]["message"]["content"]).strip()
+
+    async def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        raw = await self._call(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            json_mode=True,
+        )
+        return extract_json_object(raw)
+
+    async def complete_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> str:
+        return await self._call(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            json_mode=False,
+        )
+
+
+class GeminiProvider:
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str) -> None:
+        self._api_key = api_key
+        self._model = model
+
+    async def _call(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+        json_mode: bool,
+    ) -> str:
+        if not self._api_key:
+            raise RuntimeError("GEMINI_API_KEY is not configured")
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self._model}:generateContent?key={self._api_key}"
+        )
+        gen_config: dict[str, Any] = {"temperature": 0.2}
+        if json_mode:
+            gen_config["responseMimeType"] = "application/json"
+        body: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"parts": [{"text": user_prompt}]}],
+            "generationConfig": gen_config,
+        }
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            resp = await client.post(url, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+        return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()
+
+    async def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        raw = await self._call(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            json_mode=True,
+        )
+        return extract_json_object(raw)
+
+    async def complete_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float,
+    ) -> str:
+        return await self._call(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            json_mode=False,
+        )
+
+
+def get_llm_provider() -> LLMProvider:
+    settings = get_settings()
+    choice = settings.llm_provider.strip().lower()
+    if choice == "groq":
+        return GroqProvider(api_key=settings.groq_api_key, model=settings.groq_model)
+    if choice == "gemini":
+        return GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
+    return FakeLLMProvider()

@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 4.0
     moderation_timeout_seconds: float = 2.0
 
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.1-8b-instant"
+
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
