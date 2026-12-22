@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     simulator_interval_seconds: float = 2.5
     simulator_innings_pause_seconds: float = 15.0
 
+    admin_email: str = "admin@krikbuzz.local"
+    admin_password: str = "change-me-admin-password"
+    admin_name: str = "Match Admin"
+
     llm_provider: str = "fake"
     llm_timeout_seconds: float = 4.0
     moderation_timeout_seconds: float = 2.0

@@ -25,6 +25,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://krikbuzz:krikbuzz@postgres:5432/krikbuzz}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-admin-password}
+      ADMIN_NAME: ${ADMIN_NAME:-Match Admin}
       LLM_PROVIDER: ${LLM_PROVIDER:-fake}
     depends_on:
       postgres:
