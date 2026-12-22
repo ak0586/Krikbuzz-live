@@ -4,8 +4,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.balls import router as balls_router
 from app.api.health import router as health_router
 from app.api.matches import router as matches_router
 from app.api.simulate import router as simulate_router
@@ -33,6 +35,7 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+    application.add_middleware(GZipMiddleware, minimum_size=500)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -43,6 +46,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router, prefix="/api")
     application.include_router(auth_router, prefix="/api")
     application.include_router(matches_router, prefix="/api")
+    application.include_router(balls_router, prefix="/api")
     application.include_router(simulate_router, prefix="/api")
     return application
 

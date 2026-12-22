@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -12,3 +12,4 @@ class SimulateResponse(BaseModel):
     action: str
     paused: bool
     message: str
+    ball: dict[str, Any] | None = None

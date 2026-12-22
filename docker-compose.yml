@@ -41,6 +41,30 @@ services:
       retries: 10
       start_period: 5s
 
+  simulator:
+    build:
+      context: ./backend
+    command: ["python", "-m", "simulator.main"]
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://krikbuzz:krikbuzz@postgres:5432/krikbuzz}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DEMO_MATCH_ID: ${DEMO_MATCH_ID:-demo}
+      SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-2.5}
+      SIMULATOR_INNINGS_PAUSE_SECONDS: ${SIMULATOR_INNINGS_PAUSE_SECONDS:-15}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-admin-password}
+      ADMIN_NAME: ${ADMIN_NAME:-Match Admin}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
   web:
     build:
       context: ./frontend

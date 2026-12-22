@@ -12,6 +12,7 @@ RUN pip install --upgrade pip && pip install ".[dev]"
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY simulator ./simulator
 COPY tests ./tests
 
 EXPOSE 8000

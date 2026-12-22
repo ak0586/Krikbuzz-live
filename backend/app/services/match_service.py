@@ -10,16 +10,7 @@ from app.schemas.match import (
     OpenPredictionTarget,
     ScoreSnapshot,
 )
-
-
-def format_overs(legal_balls: int) -> str:
-    return f"{legal_balls // 6}.{legal_balls % 6}"
-
-
-def compute_run_rate(runs: int, legal_balls: int) -> float:
-    if legal_balls <= 0:
-        return 0.0
-    return round((runs * 6) / legal_balls, 2)
+from app.services.cricket_rules import compute_run_rate, format_overs
 
 
 async def list_matches(session: AsyncSession) -> MatchListResponse:
