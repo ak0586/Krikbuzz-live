@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 
 from app.ai.commentary import CircuitBreaker, generate_commentary
 from app.ai.provider import LLMProvider, get_llm_provider
@@ -20,9 +20,83 @@ from app.db.session import dispose_engine, get_session_factory
 from app.models.ball import Ball
 from app.models.innings_summary import InningsSummary
 from app.models.match import Player
+from app.models.push_subscription import PushSubscription
 from app.services.cricket_rules import format_overs
 
 logger = logging.getLogger(__name__)
+
+
+async def _send_single_web_push(
+    subscription_info: dict[str, Any],
+    payload_json: str,
+    *,
+    vapid_private_key: str,
+    vapid_subject: str,
+) -> int | None:
+    """Blocking pywebpush call run in a thread. Returns HTTP status code on failure (404/410)."""
+    try:
+        from pywebpush import WebPushException, webpush  # type: ignore[import-untyped]
+    except ImportError:
+        logger.warning("pywebpush not installed; skipping Web Push notification")
+        return None
+
+    def _do_send() -> int | None:
+        try:
+            webpush(
+                subscription_info=subscription_info,
+                data=payload_json,
+                vapid_private_key=vapid_private_key,
+                vapid_claims={"sub": vapid_subject},
+                ttl=30,
+            )
+            return None
+        except WebPushException as exc:
+            resp = getattr(exc, "response", None)
+            status_code = getattr(resp, "status_code", None)
+            return int(status_code) if status_code is not None else -1
+        except Exception:
+            logger.debug("Web Push send failed", exc_info=True)
+            return -1
+
+    return await asyncio.to_thread(_do_send)
+
+
+async def send_wicket_push_notifications(ball: dict[str, Any]) -> None:
+    """Send opt-in Web Push alerts for wickets and prune dead (404/410) subscriptions."""
+    settings = get_settings()
+    if not settings.vapid_public_key or not settings.vapid_private_key:
+        return
+
+    factory = get_session_factory()
+    async with factory() as session:
+        subs = list((await session.execute(select(PushSubscription))).scalars().all())
+    if not subs:
+        return
+
+    score = ball.get("score") or {}
+    title = f"WICKET! {ball.get('batter', 'Batter')} out"
+    body = (
+        f"{ball.get('wicket', 'out')} off {ball.get('bowler', 'Bowler')} · "
+        f"{score.get('runs', 0)}/{score.get('wickets', 0)} ({score.get('overs', '0.0')} ov)"
+    )
+    payload_json = json.dumps({"title": title, "body": body})
+
+    dead_ids: list[Any] = []
+    for sub in subs:
+        info = {"endpoint": sub.endpoint, "keys": sub.keys}
+        err_status = await _send_single_web_push(
+            info,
+            payload_json,
+            vapid_private_key=settings.vapid_private_key,
+            vapid_subject=settings.vapid_subject,
+        )
+        if err_status in (404, 410):
+            dead_ids.append(sub.id)
+
+    if dead_ids:
+        async with factory() as session, session.begin():
+            await session.execute(delete(PushSubscription).where(PushSubscription.id.in_(dead_ids)))
+        logger.info("Removed %d dead Web Push subscription(s)", len(dead_ids))
 
 
 async def _process_ball_commentary(
@@ -361,6 +435,11 @@ async def run_worker() -> None:
                     t = asyncio.create_task(_bounded_commentary(parsed))
                     bg_tasks.add(t)
                     t.add_done_callback(bg_tasks.discard)
+
+                    if parsed.get("wicket"):
+                        pt = asyncio.create_task(send_wicket_push_notifications(parsed))
+                        bg_tasks.add(pt)
+                        pt.add_done_callback(bg_tasks.discard)
             except asyncio.CancelledError:
                 raise
             except Exception:

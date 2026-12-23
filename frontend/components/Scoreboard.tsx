@@ -2,6 +2,7 @@
 
 import type { ConnectionState, MatchDetail, SummaryItem } from "@/lib/types";
 import type { MatchLiveState } from "@/lib/useMatchSocket";
+import { PushToggle } from "./PushToggle";
 
 interface ScoreboardProps {
   match: MatchDetail;
@@ -30,14 +31,17 @@ export function Scoreboard({ match, live }: ScoreboardProps) {
         <span className="truncate font-medium text-emerald-100">
           {match.teamA} vs {match.teamB} · Cycle {live.cycle} · Inn {live.innings}
         </span>
-        <span
-          className={`inline-flex shrink-0 items-center gap-1.5 font-semibold ${badge.text}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span className={`h-2 w-2 rounded-full ${badge.dot}`} aria-hidden="true" />
-          {badge.label}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <PushToggle />
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 font-semibold ${badge.text}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={`h-2 w-2 rounded-full ${badge.dot}`} aria-hidden="true" />
+            {badge.label}
+          </span>
+        </div>
       </div>
 
       <div className="px-4 py-4">

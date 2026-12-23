@@ -1,4 +1,4 @@
-"""Opt-in Web Push subscription endpoints (VAPID-ready)."""
+"""Opt-in Web Push subscription endpoints and VAPID public-key discovery."""
 
 from typing import Any
 
@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import get_settings
 from app.models.push_subscription import PushSubscription
 
 router = APIRouter(prefix="/push", tags=["push"])
@@ -15,6 +16,21 @@ router = APIRouter(prefix="/push", tags=["push"])
 class PushSubscribeRequest(BaseModel):
     endpoint: str = Field(min_length=8, max_length=1024)
     keys: dict[str, Any] = Field(default_factory=dict)
+
+
+class PushPublicKeyResponse(BaseModel):
+    publicKey: str
+    enabled: bool
+
+
+@router.get("/public-key", response_model=PushPublicKeyResponse)
+async def get_vapid_public_key() -> PushPublicKeyResponse:
+    settings = get_settings()
+    enabled = bool(settings.vapid_public_key and settings.vapid_private_key)
+    return PushPublicKeyResponse(
+        publicKey=settings.vapid_public_key if enabled else "",
+        enabled=enabled,
+    )
 
 
 @router.post("/subscribe", status_code=status.HTTP_201_CREATED)
