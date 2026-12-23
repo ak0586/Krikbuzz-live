@@ -258,7 +258,7 @@ class GeminiProvider:
             raise RuntimeError("GEMINI_API_KEY is not configured")
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._model}:generateContent?key={self._api_key}"
+            f"{self._model}:generateContent"
         )
         gen_config: dict[str, Any] = {"temperature": 0.2}
         if json_mode:
@@ -268,8 +268,9 @@ class GeminiProvider:
             "contents": [{"parts": [{"text": user_prompt}]}],
             "generationConfig": gen_config,
         }
+        headers = {"x-goog-api-key": self._api_key}
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-            resp = await client.post(url, json=body)
+            resp = await client.post(url, json=body, headers=headers)
             resp.raise_for_status()
             data = resp.json()
         return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()
