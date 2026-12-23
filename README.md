@@ -248,6 +248,37 @@ docker compose exec -T api1 python /tmp/ws_loadtest.py
 ## Key Design Trade-offs
 See [docs/DECISIONS.md](docs/DECISIONS.md) (JWT in `localStorage` vs httpOnly cookie, chat moderation fail-open after blocklist on LLM outage, contract clarifications) and [docs/DEPLOY.md](docs/DEPLOY.md) for production HTTPS deployment and automated backups.
 
+## Feature Status
+
+| Requirement | Status | Notes |
+|---|---|---|
+| M1 Auth & roles (`fan` / `admin`) | Complete | Argon2id, HS256 JWT, signup forces `fan`, DB-verified `admin` |
+| M2 Live feed & scorecard | Complete | Monotonic `seq`, exact overs/RR, full **Scorecard** tab (`GET .../scorecard`) |
+| M3 Realtime + replay | Complete | 50-client test: `p95=9.7 ms`, `max=9.8 ms`; 25-client reconnect: 0 gaps/dups |
+| M4 Predictions & leaderboard | Complete | `FOR SHARE` vs `FOR UPDATE` locking, `10/3/0` scoring, voiding, live board |
+| M5 Fan chat & moderation | Complete | Redis Lua `5/10 s` (`429`), EN/HI/Hinglish blocklist + LLM moderation (`422`) |
+| M6 AI commentary & Ask | Complete | Async worker, grounding validator, SQL-only Ask, `groq,cerebras,gemini` chain |
+| M7 Product quality | Complete | Mobile-first `360px+`, SSR live score, ARIA tabs, loading/empty/error/offline states |
+| G1 2 WS instances + Redis | Complete | `api1` + `api2` behind Caddy round-robin |
+| G2 3-highlight innings summary | Complete | Stored in `innings_summaries`, rendered live in scoreboard |
+| Bonus: PWA offline scorecard | Complete | `manifest.json`, `sw.js`, `icon.svg`, `Offline (cached)` indicator |
+| Bonus: Voice "Ask the match" | Complete | Web Speech API (`en-IN`) + typed fallback |
+| Bonus: Wicket Web Push | Complete | VAPID `/api/push/public-key`, opt-in **Wicket alerts** button, async `pywebpush` sender + `404`/`410` cleanup |
+
+## Test Logins
+
+- **Fan account:** Sign up directly in the UI at `/signup` (or `POST /api/auth/signup`) — signup always creates `role: "fan"`.
+- **Admin account (for `POST /api/matches/:id/simulate`):** Seeded idempotently from `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME` in `.env` via `python -m app.db.seed`. *(No real production credentials are committed to Git.)*
+
+## AI Usage Log
+
+- **Development tooling:** Built incrementally phase-by-phase (Phases 0–9) using an AI coding assistant in Antigravity following `docs/PLAN.md` and `AGENTS.md`. Every phase was reviewed, run, tested (`ruff`, `mypy`, `pytest`, 50-client WebSocket load test, Next.js build, and live Chrome browser verification), and committed separately in Conventional Commits style.
+- **Runtime AI inside the app:** Uses `FallbackLLMProvider` (`groq → cerebras → gemini`) with `COMMENTARY_MODE=big_moments` (4s, 6s, wickets) and proactive `x-ratelimit-remaining-requests*` switching for commentary, chat moderation, Ask intent classification, and G2 innings summaries.
+
+## Submission Summary (3 lines)
+
+> Krikbuzz Live is a real-time cricket match centre where a single-leader simulator drives a looping T20 match (`demo`), commits every ball to PostgreSQL before publishing to Redis, and fans out over WebSockets across 2 FastAPI instances in under 10 ms. Reconnecting clients replay missed balls strictly by `seq` with zero gaps/duplicates, predictions lock with `FOR SHARE`/`FOR UPDATE`, and chat uses an atomic Redis Lua rate limit (`429`) plus blocklist + LLM moderation (`422`). Next, I would add a Redis Stream ring buffer for reconnect storms, `Idempotency-Key` retries on chat, and `httpOnly` cookie auth.
+
 ## Bonus Features Included
 - **PWA offline scorecard:** `manifest.json`, `icon.svg`, and `sw.js` cache the app shell and latest match snapshot; scoreboard indicates `Offline (cached)`.
 - **Voice "Ask the match":** Web Speech API button (`en-IN`) inside the Ask tab with automatic graceful fallback to typed input.
