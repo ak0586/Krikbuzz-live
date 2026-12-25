@@ -62,9 +62,13 @@ export default function LeadersTab({ matchId, liveLeaderboard, onSeed }: Leaders
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <div
+      tabIndex={0}
+      aria-label="Leaderboard"
+      className="max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+    >
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
+        <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
           <tr>
             <th scope="col" className="w-16 px-4 py-2.5">
               Rank

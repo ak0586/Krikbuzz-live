@@ -62,7 +62,11 @@ export default function ScorecardTab({ matchId, lastSeq }: ScorecardTabProps) {
   }
 
   return (
-    <div className="space-y-4">
+    <div
+      tabIndex={0}
+      aria-label="Scorecard details"
+      className="max-h-[60vh] space-y-4 overflow-y-auto overscroll-contain pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:rounded-xl"
+    >
       {[...data.innings].reverse().map((inn) => (
         <section
           key={inn.innings}

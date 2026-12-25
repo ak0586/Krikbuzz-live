@@ -205,7 +205,11 @@ export default function AskTab({ matchId }: AskTabProps) {
           )}
 
           {history.length > 0 && (
-            <ul className="space-y-3 border-t border-slate-100 pt-3">
+            <ul
+              tabIndex={0}
+              aria-label="Question and answer history"
+              className="max-h-[45vh] space-y-3 overflow-y-auto overscroll-contain border-t border-slate-100 pt-3 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:rounded-lg"
+            >
               {history.map((item) => (
                 <li key={item.id} className="rounded-lg bg-slate-50 p-3 text-sm">
                   <p className="font-semibold text-slate-900">{item.question}</p>

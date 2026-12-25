@@ -60,7 +60,10 @@ export default function ChatTab({ matchId, messages, onSeed }: ChatTabProps) {
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="max-h-96 min-h-48 overflow-y-auto px-4 py-3">
+      <div
+        tabIndex={0}
+        className="max-h-[55vh] min-h-48 overflow-y-auto overscroll-contain px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600"
+      >
         {loading ? (
           <p className="py-8 text-center text-sm text-slate-500">Loading fan chat…</p>
         ) : messages.length === 0 ? (
