@@ -45,7 +45,11 @@ export function FeedTab({ balls }: FeedTabProps) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <ul aria-label="Ball-by-ball commentary" className="divide-y divide-slate-100">
+      <ul
+        aria-label="Ball-by-ball commentary"
+        tabIndex={0}
+        className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600"
+      >
         {balls.map((ball) => {
           const badge = outcomeBadge(ball);
           return (
