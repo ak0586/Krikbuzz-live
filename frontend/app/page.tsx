@@ -46,7 +46,7 @@ export default async function HomePage() {
             <li key={match.id}>
               <Link
                 href={`/match/${match.id}`}
-                className="block rounded-xl border border-slate-200 bg-white p-5 transition hover:border-emerald-700/40 hover:shadow-sm"
+                className="group block rounded-xl border border-slate-200 bg-white p-5 transition duration-150 hover:border-emerald-700/50 hover:shadow-sm active:scale-[0.985] active:border-emerald-700/60 active:bg-emerald-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-800">
@@ -56,7 +56,9 @@ export default async function HomePage() {
                     />
                     {match.status}
                   </span>
-                  <span className="text-xs font-medium text-emerald-800">Open match →</span>
+                  <span className="text-xs font-medium text-emerald-800 transition-transform duration-150 group-hover:translate-x-0.5">
+                    Open match →
+                  </span>
                 </div>
                 <h2 className="mt-3 text-lg font-bold text-slate-900">{match.title}</h2>
                 <p className="mt-1 text-sm text-slate-600">
