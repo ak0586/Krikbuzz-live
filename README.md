@@ -2,6 +2,9 @@
 
 Real-time cricket match centre with live ball-by-ball updates, over predictions, fan chat with moderation, and grounded AI commentary / Q&A.
 
+- **Live App:** https://krikbuzz-live-navy.vercel.app/
+- **Backend API & WebSocket:** https://krikbuzz-api.duckdns.org (`wss://krikbuzz-api.duckdns.org/ws`)
+
 ## Architecture
 
 ```mermaid
