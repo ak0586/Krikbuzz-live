@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, askMatch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -15,11 +15,15 @@ interface QaItem {
   answer: string;
 }
 
+interface SpeechRecognitionResultLike extends ArrayLike<{ transcript: string }> {
+  isFinal?: boolean;
+}
+
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: { results: ArrayLike<SpeechRecognitionResultLike> }) => void) | null;
   onerror: (() => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -52,13 +56,15 @@ export default function AskTab({ matchId }: AskTabProps) {
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<QaItem[]>([]);
+  const askingRef = useRef(false);
 
   useEffect(() => {
     setVoiceSupported(getSpeechCtor() !== null);
   }, []);
 
   async function submitQuestion(q: string) {
-    if (!token || !q.trim() || asking) return;
+    if (!token || !q.trim() || askingRef.current) return;
+    askingRef.current = true;
     setAsking(true);
     setError(null);
     try {
@@ -72,27 +78,37 @@ export default function AskTab({ matchId }: AskTabProps) {
         setError("Could not answer right now.");
       }
     } finally {
+      askingRef.current = false;
       setAsking(false);
     }
   }
 
   function handleVoiceAsk() {
     const Ctor = getSpeechCtor();
-    if (!Ctor || listening || asking) return;
+    if (!Ctor || listening || askingRef.current) return;
     setError(null);
     const recognition = new Ctor();
     recognition.lang = "en-IN";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
+    let handled = false;
     setListening(true);
 
     recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
+      if (handled) return;
+      const result = event.results[0];
+      if (!result || result.isFinal === false) return;
+      const transcript = result[0]?.transcript?.trim() ?? "";
+      if (!transcript) return;
+      handled = true;
       setListening(false);
-      if (transcript) {
-        setQuestion(transcript);
-        void submitQuestion(transcript);
+      try {
+        recognition.stop();
+      } catch {
+        // ignore if already stopped
       }
+      setQuestion(transcript);
+      void submitQuestion(transcript);
     };
     recognition.onerror = () => {
       setListening(false);
